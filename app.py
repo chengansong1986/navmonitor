@@ -1,6 +1,46 @@
-import json, time, urllib.request, urllib.error
-from flask import Flask, request, jsonify
+import json, os, time, urllib.request, urllib.error
+from functools import wraps
+from flask import Flask, request, jsonify, session, redirect
 app = Flask(__name__)
+PASSWORD = os.environ.get("APP_PASSWORD", "")
+app.secret_key = "navmonitor-" + (PASSWORD or "open")
+
+LOGIN = '''<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>登录</title>
+<style>body{font-family:system-ui;background:#0f1115;color:#e8eaf0;display:flex;
+align-items:center;justify-content:center;height:100vh;margin:0}
+.box{background:#1a1e27;padding:28px;border-radius:14px;width:280px}
+input{width:100%;box-sizing:border-box;padding:11px;border-radius:8px;border:1px solid #2a2f3c;
+background:#0f1115;color:#e8eaf0;margin:12px 0}
+button{width:100%;padding:11px;border:0;border-radius:8px;background:#4a7dff;color:#fff;cursor:pointer}
+.err{color:#e74c3c;font-size:13px}</style></head><body>
+<form class="box" method="post" action="/login"><h3>我的导航 · 存活监控</h3>
+__ERR__<input type="password" name="pw" placeholder="输入密码" autofocus>
+<button>进入</button></form></body></html>'''
+
+def login_required(f):
+    @wraps(f)
+    def w(*a, **k):
+        if PASSWORD and not session.get("ok"):
+            return redirect("/login")
+        return f(*a, **k)
+    return w
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    err = ""
+    if request.method == "POST":
+        if request.form.get("pw") == PASSWORD:
+            session["ok"] = True
+            return redirect("/")
+        err = '<div class="err">密码不对</div>'
+    return LOGIN.replace("__ERR__", err)
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect("/login")
+
 
 PAGE = r"""<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -67,10 +107,12 @@ render();checkAll();setInterval(checkAll,1800000);
 </script></body></html>"""
 
 @app.route("/")
+@login_required
 def index():
     return PAGE
 
 @app.route("/api/check")
+@login_required
 def check():
     url = request.args.get("url", "")
     if not url.startswith(("http://", "https://")):
@@ -90,5 +132,4 @@ def check():
                            "ms": int((time.time() - t0) * 1000)})
 
 if __name__ == "__main__":
-    import os
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8000)))
